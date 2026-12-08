@@ -22,7 +22,7 @@ import { test } from "node:test";
 import * as XLSX from "xlsx";
 
 import { parseAoWorkbook } from "./parseAoWorkbook.ts";
-import { effectiveAoMode } from "./resolveAoDay.ts";
+import { calcTidEnlKollAvtHours, effectiveAoMode, resolveAoDay } from "./resolveAoDay.ts";
 
 type Rad = (string | number | null)[];
 
@@ -267,4 +267,133 @@ test("block utan arbetstider räknas inte som en variant", async () => {
 
   assert.equal(blad.hasIsVariant, false);
   assert.equal(effectiveAoMode(blad, "is"), "isfri");
+});
+
+
+// ── AO:ns egen avtalstid ──────────────────────────────────────────────────
+
+/**
+ * AO:n är överenskommelsen, så dess kolumn "Tid enl. koll.avt." gäller
+ * framför vår egen uträkning. Det spelar roll när avtalet säger något annat
+ * än klockan: Waxholm I har en betald rast ombord på tisdagar under
+ * isperiod, så rasten står i rastkolumnen men ska inte dras av. Räknas
+ * dagen ut för hand blir den 1,75 h för kort.
+ *
+ * Kolumnerna ligger på fasta avstånd från dagetiketten (se
+ * parseTimesFromRow), och avtalstiden i kolumn 19 — som i de riktiga
+ * filerna.
+ */
+const KOLL_KOL = 19;
+
+function tomRad(): Rad {
+  return new Array(20).fill(null);
+}
+
+function tabellrubrik(): Rad {
+  const rad = tomRad();
+  rad[0] = "Dag";
+  rad[1] = "Klockslag";
+  rad[KOLL_KOL] = "koll.avt.";
+  return rad;
+}
+
+function dagrad(
+  dag: string,
+  start: string,
+  slut: string,
+  opts: { rast?: [string, string]; kollAvt?: number } = {},
+): Rad {
+  const rad = tomRad();
+  rad[0] = dag;
+  rad[1] = start;
+  rad[2] = "-";
+  rad[3] = slut;
+  if (opts.rast) {
+    rad[5] = opts.rast[0];
+    rad[6] = "-";
+    rad[7] = opts.rast[1];
+  }
+  if (opts.kollAvt != null) rad[KOLL_KOL] = opts.kollAvt;
+  return rad;
+}
+
+/** Bygger ett blad med en enda veckodagsrad och tolkar det. */
+async function bladMed(rad: Rad) {
+  const [blad] = await tolka([
+    ...bladhuvud(),
+    [],
+    ["2026-12-13 t.o.m. 2027-04-10"],
+    tabellrubrik(),
+    rad,
+  ]);
+  return blad;
+}
+
+const TISDAG = "2026-12-15";
+const MANDAG = "2026-12-14";
+
+test("avtalstiden läses ur AO:ns egen kolumn", async () => {
+  const blad = await bladMed(dagrad("mån", "08:00", "16:00", { kollAvt: 8 }));
+  const rad = schemablock(blad)[0].weeklySchedule[0];
+
+  assert.equal(rad.workStart, "08:00");
+  assert.equal(rad.workEnd, "16:00");
+  assert.equal(rad.tidEnlKollAvt, 8);
+});
+
+test("betald rast dras inte av — AO:ns siffra vinner över klockan", async () => {
+  // Så ser Waxholm I:s istisdag ut: rasten står i rastkolumnen, men AO:n
+  // har ändå hela bruttotiden som avtalstid.
+  const blad = await bladMed(
+    dagrad("tis", "05:00", "20:25", {
+      rast: ["12:15", "14:00"],
+      kollAvt: 15.4167,
+    }),
+  );
+  const rad = schemablock(blad)[0].weeklySchedule[0];
+  assert.equal(rad.aoRastStart, "12:15");
+  assert.equal(rad.aoRastEnd, "14:00");
+
+  // 15,42 ur AO:n — inte 13,67 som klockan minus rasten ger.
+  const dag = resolveAoDay(blad, "isfri", TISDAG);
+  assert.ok(
+    Math.abs((calcTidEnlKollAvtHours(dag) ?? 0) - 15.4167) < 0.01,
+    `fick ${calcTidEnlKollAvtHours(dag)}`,
+  );
+});
+
+test("rad utan avtalstid i AO:n räknas ut som förut", async () => {
+  const blad = await bladMed(
+    dagrad("mån", "08:00", "16:00", { rast: ["12:00", "12:30"] }),
+  );
+  assert.equal(schemablock(blad)[0].weeklySchedule[0].tidEnlKollAvt, null);
+
+  // 08:00–16:00 minus en halvtimmes rast
+  const dag = resolveAoDay(blad, "isfri", MANDAG);
+  assert.ok(
+    Math.abs((calcTidEnlKollAvtHours(dag) ?? 0) - 7.5) < 0.01,
+    `fick ${calcTidEnlKollAvtHours(dag)}`,
+  );
+});
+
+test("AO sparad före ändringen räknas ut som förut", async () => {
+  // Blad i localStorage saknar fältet helt. Då gäller uträkningen, annars
+  // skulle allas sparade AO:er tappa sina tider vid uppgraderingen.
+  const blad = await bladMed(
+    dagrad("mån", "08:00", "16:00", {
+      rast: ["12:00", "12:30"],
+      kollAvt: 99,
+    }),
+  );
+  for (const blk of blad.blocks) {
+    for (const r of blk.weeklySchedule) {
+      delete (r as { tidEnlKollAvt?: number | null }).tidEnlKollAvt;
+    }
+  }
+
+  const dag = resolveAoDay(blad, "isfri", MANDAG);
+  assert.ok(
+    Math.abs((calcTidEnlKollAvtHours(dag) ?? 0) - 7.5) < 0.01,
+    `fick ${calcTidEnlKollAvtHours(dag)}`,
+  );
 });

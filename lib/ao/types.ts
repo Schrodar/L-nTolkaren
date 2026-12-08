@@ -40,6 +40,20 @@ export type AoWorkRow = {
   annanRast2End: string | null;
   annanRastMatStart: string | null;
   annanRastMatEnd: string | null;
+  /**
+   * Radens egen "Tid enl. koll.avt." ur AO:n, i timmar.
+   *
+   * AO:n är överenskommelsen — dess siffra gäller, och vi räknar inte om
+   * den. Det spelar roll när avtalet säger något annat än klockan: Waxholm
+   * I har en betald rast ombord på tisdagar under isperiod, så rasten ligger
+   * i rastkolumnen men ska inte dras av. Räknar man själv blir dagen 1,75 h
+   * för kort.
+   *
+   * null för de få rader som saknar värde — då faller vi tillbaka på
+   * (slut − start − raster). Saknas även fältet kommer raden från en
+   * tidigare sparad AO i localStorage, och samma fallback gäller.
+   */
+  tidEnlKollAvt?: number | null;
   rawCells: (string | number | null)[];
 };
 
@@ -60,6 +74,20 @@ export type AoExceptionRow = {
   annanRast2End: string | null;
   annanRastMatStart: string | null;
   annanRastMatEnd: string | null;
+  /**
+   * Radens egen "Tid enl. koll.avt." ur AO:n, i timmar.
+   *
+   * AO:n är överenskommelsen — dess siffra gäller, och vi räknar inte om
+   * den. Det spelar roll när avtalet säger något annat än klockan: Waxholm
+   * I har en betald rast ombord på tisdagar under isperiod, så rasten ligger
+   * i rastkolumnen men ska inte dras av. Räknar man själv blir dagen 1,75 h
+   * för kort.
+   *
+   * null för de få rader som saknar värde — då faller vi tillbaka på
+   * (slut − start − raster). Saknas även fältet kommer raden från en
+   * tidigare sparad AO i localStorage, och samma fallback gäller.
+   */
+  tidEnlKollAvt?: number | null;
   rawCells: (string | number | null)[];
 };
 

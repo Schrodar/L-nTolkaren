@@ -487,6 +487,17 @@ function parseBlock(
   const exceptions: AoExceptionRow[] = [];
   const notes: string[] = [];
 
+  /** Kolumnen för "Tid enl. koll.avt.", avläst ur tabellrubriken nedan. */
+  let kollAvtKolumn = -1;
+
+  /** Radens egen avtalstid i timmar, eller null när cellen saknas. */
+  const kollAvtFor = (row: (string | number | null)[]): number | null => {
+    if (kollAvtKolumn < 0) return null;
+    const v = row[kollAvtKolumn];
+    // Excel lagrar timtalet som ett vanligt tal (15,4167), inte som klockslag.
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+  };
+
   // Alla perioder som blocket täcker (primär + extra)
   const allBlockPeriods = [primaryPeriod, ...extraPeriods];
 
@@ -507,6 +518,13 @@ function parseBlock(
       lower.includes("bruttotid") ||
       (lower.includes("dag") && lower.includes("tim"))
     ) {
+      // Rubriken talar om var "Tid enl. koll.avt." ligger. Kolumnen flyttar
+      // sig mellan blad, så den läses av per tabell i stället för att
+      // hårdkodas.
+      const kol = row.findIndex(
+        (c) => typeof c === "string" && /koll\.?\s*avt/i.test(c)
+      );
+      if (kol >= 0) kollAvtKolumn = kol;
       if (debug) console.log(`[AO]   rad ${ri}: RUBRIK – hoppas över`);
       continue;
     }
@@ -518,6 +536,7 @@ function parseBlock(
       weeklySchedule.push({
         normalizedDay: normalizeWeekday(dayHit.label),
         dayLabel: dayHit.label,
+        tidEnlKollAvt: kollAvtFor(row),
         rawCells: row,
         ...times,
       });
@@ -544,6 +563,7 @@ function parseBlock(
       exceptions.push({
         label: exHit.label,
         resolvedDate,
+        tidEnlKollAvt: kollAvtFor(row),
         rawCells: row,
         ...times,
       });

@@ -72,7 +72,43 @@ function aoRowToShift(row: AoWorkRow | AoExceptionRow): Shift {
     breaks.push({ label: "Matrast", start: row.annanRastMatStart, end: row.annanRastMatEnd });
   }
 
-  return { work, breaks };
+  return { work, breaks, tidEnlKollAvt: row.tidEnlKollAvt ?? null };
+}
+
+/**
+ * Passets avtalstid: AO:ns egen siffra när den finns, annars uträknad.
+ *
+ * AO:n är överenskommelsen och dess "Tid enl. koll.avt." gäller — den tar
+ * höjd för sådant klockslagen inte visar, som en betald rast ombord. Av
+ * 3 013 rader i de fem AO-filerna skiljer sig vår uträkning från AO:ns
+ * siffra på fyra, och en enda rad saknar värde och behöver uträkningen.
+ */
+function shiftTimmar(shift: Shift): number | null {
+  if (typeof shift.tidEnlKollAvt === "number" && shift.tidEnlKollAvt > 0) {
+    return shift.tidEnlKollAvt;
+  }
+
+  const start = shift.work?.start;
+  const end = shift.work?.end;
+  if (!start || !end) return null;
+  const startMin = timeToMinutes(start);
+  const endMin = timeToMinutes(end);
+  if (startMin === null || endMin === null) return null;
+
+  let workMin = endMin - startMin;
+  if (workMin < 0) workMin += 24 * 60;
+
+  const allBreaksMin = (shift.breaks ?? []).reduce((sum, br) => {
+    if (!br.start || !br.end) return sum;
+    const bStart = timeToMinutes(br.start);
+    const bEnd = timeToMinutes(br.end);
+    if (bStart === null || bEnd === null) return sum;
+    let dur = bEnd - bStart;
+    if (dur < 0) dur += 24 * 60;
+    return sum + dur;
+  }, 0);
+
+  return Math.max(0, workMin - allBreaksMin) / 60;
 }
 
 // ── Publik funktion ─────────────────────────────────────────────────────────
@@ -136,25 +172,8 @@ export function resolveAoDay(
  */
 export function calcTidEnlPerShift(resolved: ResolvedDaySchedule): number[] {
   return resolved.shifts.flatMap((shift) => {
-    const start = shift.work?.start;
-    const end = shift.work?.end;
-    if (!start || !end) return [];
-    const startMin = timeToMinutes(start);
-    const endMin = timeToMinutes(end);
-    if (startMin === null || endMin === null) return [];
-    let workMin = endMin - startMin;
-    if (workMin < 0) workMin += 24 * 60;
-    const allBreaksMin = (shift.breaks ?? []).reduce((sum, br) => {
-      if (!br.start || !br.end) return sum;
-      const bStart = timeToMinutes(br.start);
-      const bEnd = timeToMinutes(br.end);
-      if (bStart === null || bEnd === null) return sum;
-      let dur = bEnd - bStart;
-      if (dur < 0) dur += 24 * 60;
-      return sum + dur;
-    }, 0);
-    const h = Math.max(0, workMin - allBreaksMin) / 60;
-    return h > 0 ? [h] : [];
+    const h = shiftTimmar(shift);
+    return h != null && h > 0 ? [h] : [];
   });
 }
 
@@ -167,34 +186,14 @@ export function calcTidEnlPerShift(resolved: ResolvedDaySchedule): number[] {
 export function calcTidEnlKollAvtHours(
   resolved: ResolvedDaySchedule,
 ): number | null {
-  let totalMinutes = 0;
+  let total = 0;
 
   for (const shift of resolved.shifts) {
-    const start = shift.work?.start;
-    const end = shift.work?.end;
-    if (!start || !end) continue;
-
-    const startMin = timeToMinutes(start);
-    const endMin = timeToMinutes(end);
-    if (startMin === null || endMin === null) continue;
-
-    let workMin = endMin - startMin;
-    if (workMin < 0) workMin += 24 * 60;
-
-    const allBreaksMin = (shift.breaks ?? []).reduce((sum, br) => {
-      if (!br.start || !br.end) return sum;
-      const bStart = timeToMinutes(br.start);
-      const bEnd = timeToMinutes(br.end);
-      if (bStart === null || bEnd === null) return sum;
-      let dur = bEnd - bStart;
-      if (dur < 0) dur += 24 * 60;
-      return sum + dur;
-    }, 0);
-
-    totalMinutes += Math.max(0, workMin - allBreaksMin);
+    const h = shiftTimmar(shift);
+    if (h != null) total += h;
   }
 
-  return totalMinutes > 0 ? totalMinutes / 60 : null;
+  return total > 0 ? total : null;
 }
 
 /**

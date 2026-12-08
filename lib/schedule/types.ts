@@ -13,6 +13,13 @@ export type BreakSpan = {
 export type Shift = {
   work?: WorkSpan;
   breaks?: BreakSpan[];
+  /**
+   * Passets "Tid enl. koll.avt." rakt ur AO:n, i timmar. AO:n är
+   * överenskommelsen, så dess siffra gäller framför vår egen uträkning —
+   * se tidEnlKollAvt i lib/ao/types.ts. Saknas den räknas tiden ut som
+   * (slut − start − raster).
+   */
+  tidEnlKollAvt?: number | null;
   extra?: unknown;
   flags?: string[];
 };
