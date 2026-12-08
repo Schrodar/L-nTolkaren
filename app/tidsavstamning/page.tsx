@@ -32,11 +32,18 @@ function LoneberakningPageInner() {
               <h2 className="mb-4 text-lg font-semibold">Ladda ner senaste AO-scheman</h2>
               <div className="flex flex-wrap gap-3">
                 <a
-                  href="/Ao_Vinter_2025-26_Däck_utg260203.xlsx"
+                  href="/Ao_Vinter_2026-27_Däck_261201.xlsx"
                   download
                   className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-[#F5F7FF] hover:bg-white/15 transition-colors"
                 >
-                  Senaste AO Vinter 2025–26
+                  Senaste AO Vinter 2026–27 — Däck
+                </a>
+                <a
+                  href="/Ao_Vinter_2026-27_Cafe_261201.xlsx"
+                  download
+                  className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-[#F5F7FF] hover:bg-white/15 transition-colors"
+                >
+                  Senaste AO Vinter 2026–27 — Café
                 </a>
                 <a
                   href="/Ao_VårHöst_2026_Däck_260409.xlsx"

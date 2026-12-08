@@ -19,7 +19,7 @@ import {
   isSameMonth,
   normalizeDateISO,
 } from '@/lib/calendar/helpers';
-import { resolveAoDay, calcTidEnlKollAvtHours, calcTidEnlPerShift } from '@/lib/ao/resolveAoDay';
+import { resolveAoDay, effectiveAoMode, calcTidEnlKollAvtHours, calcTidEnlPerShift } from '@/lib/ao/resolveAoDay';
 import { getLocalAoSheets, listLocalAoSheets } from '@/lib/ao/clientStore';
 import { buildTraktamenteRows } from '@/lib/traktamente/buildTraktamenteRows';
 import { downloadTraktamentePdf } from '@/lib/traktamente/traktamentePdf';
@@ -53,9 +53,10 @@ function resolveDayFromSheets(
 ): ResolvedDaySchedule {
   const sheet = pickEditionForDate(sheets, dateISO);
   if (!sheet) return { dateISO, shifts: [], isStandard: true, notes: [], flags: [] };
-  // Utgåvor utan is-variant körs alltid som isfri — annars blir deras dagar
-  // tomma när is-läge valts för en annan utgåva i samma månad.
-  return resolveAoDay(sheet, sheet.hasIsVariant ? mode : 'isfri', dateISO);
+  // Utgåvor som saknar det valda isläget körs i det de faktiskt har — annars
+  // blir deras dagar tomma när is-läge valts för en annan utgåva i samma
+  // månad, eller när båten bara har ett av lägena. Se effectiveAoMode.
+  return resolveAoDay(sheet, effectiveAoMode(sheet, mode), dateISO);
 }
 
 /**

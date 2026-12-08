@@ -275,6 +275,44 @@ function isBlockHeading(row: (string | number | null)[]): boolean {
 }
 
 /**
+ * Letar upp blockets islägestext när den inte står i rubriken.
+ *
+ * Fram t.o.m. vinter-AO:n 2025–26 låg isläget inuti rubrikcellen:
+ *   "2025-12-15 t.o.m. 2026-01-06 (Isperiod tabell 2 Stockholm ...)"
+ *
+ * I utgåvan 2026–27 är den flyttad till raden under, och versaliserad:
+ *   rad n   : "2026-12-13 t.o.m. 2027-01-06 samt 2027-03-25 t.o.m. 2027-04-10"
+ *   rad n+1 : "ISFRI period tabell 2 Stockholm / tabell 3 N. Lagnö ..."
+ *
+ * Utan den här uppslagningen blev varje block i de nya filerna "isfri" utan
+ * explicit markering, islägesväljaren försvann ur UI:t, och ett fartyg med
+ * skilda is- och isfria tider fick fel tider under isperioden.
+ *
+ * Vi tittar bara några rader framåt och bara på rader som saknar
+ * datumintervall — en rad med datum hör till ett annat block, och en
+ * lös anteckning längre ned i blocket ska inte få styra isläget.
+ */
+const MODE_LOOKAHEAD_ROWS = 3;
+
+function findModeHint(
+  rawRows: (string | number | null)[][],
+  headingIdx: number,
+  nextHeadingIdx: number
+): string {
+  const periodRe = new RegExp(PERIOD_RE.source, "i");
+  const slut = Math.min(headingIdx + 1 + MODE_LOOKAHEAD_ROWS, nextHeadingIdx);
+
+  const traffar: string[] = [];
+  for (let i = headingIdx + 1; i < slut; i++) {
+    const text = (rawRows[i] ?? []).map((c) => cellStr(c)).join(" ").trim();
+    if (!text) continue;
+    if (periodRe.test(text)) break;
+    if (/isperiod|is-period|isfri/i.test(text)) traffar.push(text);
+  }
+  return traffar.join(" ");
+}
+
+/**
  * Löser ett undantags datumetikett till ett ISO-datum.
  * "15.12" → "2025-12-15", med hänsyn till blockperiodens år.
  */
@@ -417,7 +455,8 @@ function parseBlock(
   dataRows: (string | number | null)[][],
   sheetName: string,
   blockIndex: number,
-  crewIndex: number
+  crewIndex: number,
+  modeHint = ""
 ): AoBlock {
   const debug = process.env.DEBUG_AO === "1";
   const headingStr = headingRow.map((c) => cellStr(c)).join(" ").trim();
@@ -427,7 +466,11 @@ function parseBlock(
   const primaryPeriod = allPeriods[0] ?? { from: "", to: "" };
   const extraPeriods = allPeriods.slice(1);
 
-  const { mode, explicit: modeExplicit } = detectMode(headingStr);
+  // Isläget får läsas både ur rubriken och ur raden under den (modeHint) —
+  // se findModeHint. Perioderna tas fortfarande bara ur rubriken.
+  const { mode, explicit: modeExplicit } = detectMode(
+    modeHint ? `${headingStr} ${modeHint}` : headingStr
+  );
 
   if (debug) {
     console.log(
@@ -616,7 +659,15 @@ function parseSheet(
     crewCountByPeriod.set(primaryKey, crewIndex + 1);
 
     try {
-      const block = parseBlock(headingRow, dataRows, sheetName, b, crewIndex);
+      const modeHint = findModeHint(rawRows, headingIdx, nextHeadingIdx);
+      const block = parseBlock(
+        headingRow,
+        dataRows,
+        sheetName,
+        b,
+        crewIndex,
+        modeHint
+      );
       blocks.push(block);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -626,8 +677,16 @@ function parseSheet(
     }
   }
 
-  // hasIsVariant: finns det minst ett block med explicit is/isfri-markering?
-  const hasIsVariant = blocks.some((b) => b.modeExplicit);
+  // hasIsVariant styr om islägesväljaren visas, så den ska betyda att båten
+  // verkligen har två scheman att välja mellan — inte bara att filen nämner
+  // isläge. Många båtar har bara ett isfritt schema (Väddö, Vaxö) eller bara
+  // ett isschema (Skarpö, Lusca); för dem finns inget val att göra, och en
+  // väljare skulle bara låta användaren välja bort sin enda arbetsordning.
+  const harSchema = (mode: AoMode) =>
+    blocks.some(
+      (b) => b.mode === mode && b.weeklySchedule.some((r) => r.workStart)
+    );
+  const hasIsVariant = harSchema("is") && harSchema("isfri");
 
   // validPeriods: från meta (hanterar vår/höst med två intervall)
   const validPeriods = meta.validPeriods;

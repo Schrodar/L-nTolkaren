@@ -13,6 +13,34 @@ import { getAoForDate } from "@/lib/aoparser/aoparser";
 import type { AoExceptionRow, AoMode, AoWorkRow, ParsedAoSheet } from "@/lib/ao/types";
 import type { BreakSpan, ResolvedDaySchedule, Shift, WorkSpan } from "@/lib/schedule/types";
 
+// ── Isläge ──────────────────────────────────────────────────────────────────
+
+/** Sant om bladet har minst ett block med arbetstider i det isläget. */
+function harSchemaForMode(sheet: ParsedAoSheet, mode: AoMode): boolean {
+  return (sheet.blocks ?? []).some(
+    (b) =>
+      b.mode === mode &&
+      (b.weeklySchedule ?? []).some((r) => r.workStart),
+  );
+}
+
+/**
+ * Isläget bladet faktiskt kan leverera för en båt.
+ *
+ * Långt ifrån alla båtar har två varianter. En del har bara ett isfritt
+ * schema (Väddö, Vaxö), andra bara ett isschema (Skarpö, Lusca). Frågar man
+ * ett sådant blad om det läge det saknar blir dagen tom — båten ser ut att
+ * ligga stilla fast den går. För Skarpö drabbade det isfri, alltså
+ * standardläget, så båten var tom tills man själv gissade sig till att byta.
+ *
+ * Har bladet bara en variant används den, oavsett vad som är valt.
+ */
+export function effectiveAoMode(sheet: ParsedAoSheet, wanted: AoMode): AoMode {
+  if (harSchemaForMode(sheet, wanted)) return wanted;
+  const annat: AoMode = wanted === "is" ? "isfri" : "is";
+  return harSchemaForMode(sheet, annat) ? annat : wanted;
+}
+
 // ── Konvertering AO-rad → Shift ─────────────────────────────────────────────
 
 /**
